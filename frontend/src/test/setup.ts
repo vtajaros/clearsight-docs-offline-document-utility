@@ -21,9 +21,4 @@ globalThis.window.electronAPI = {
     isMaximized: vi.fn().mockResolvedValue(true),
     onMaximizedChange: vi.fn().mockReturnValue(() => {}),
   },
-  bookmarks: {
-    read: vi.fn(),
-    write: vi.fn(),
-    extract: vi.fn(),
-  },
 }

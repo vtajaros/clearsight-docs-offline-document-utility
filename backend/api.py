@@ -27,6 +27,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from services.ocr_service import OCRService, OCRSettings, OutputFormat, AccuracyMode
 from services.pdf_merge_service import PdfMergeService
@@ -35,23 +36,25 @@ from services.pdf_compress_service import PdfCompressService
 from services.pdf_to_images_service import PdfToImagesService
 from services.image_to_pdf_service import ImageToPdfService
 from services.pdf_delete_service import PdfDeleteService
-from services.bionic_service import BionicService
-from routers.bookmarks import router as bookmarks_router
 
 # ---------------------------------------------------------------------------
 # App setup
 # ---------------------------------------------------------------------------
 
 app = FastAPI(title="ClearSight Docs API", version="2.0.0")
-app.include_router(bookmarks_router, prefix="/bookmarks", tags=["bookmarks"])
 
 import secrets
+ALLOW_LOCAL_PATHS = os.environ.get("CLEARSIGHT_ALLOW_LOCAL_PATHS", "true").lower() == "true"
+REQUIRE_AUTH = os.environ.get("CLEARSIGHT_REQUIRE_AUTH", "true").lower() == "true"
+
 API_TOKEN = os.environ.get("CLEARSIGHT_API_TOKEN")
 if not API_TOKEN:
     API_TOKEN = secrets.token_hex(32)
     print(f"WARN: CLEARSIGHT_API_TOKEN not set in environment. Using generated dev token: {API_TOKEN}")
 
 async def verify_token(authorization: str | None = Header(None)):
+    if not REQUIRE_AUTH:
+        return
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing or invalid token.")
     token = authorization.split(" ")[1]
@@ -72,7 +75,6 @@ _compress      = PdfCompressService()
 _pdf_to_images = PdfToImagesService()
 _image_to_pdf  = ImageToPdfService()
 _delete_pages  = PdfDeleteService()
-_bionic        = BionicService()
 
 _executor = ThreadPoolExecutor(max_workers=4)
 
@@ -169,6 +171,8 @@ def _validate_local_path(raw: str) -> Path:
     Reject directory traversal attempts and resolve the path strictly.
     Returns the resolved Path on success, raises HTTPException on failure.
     """
+    if not ALLOW_LOCAL_PATHS:
+        raise HTTPException(status_code=403, detail="Local file paths are disabled in web mode. Please upload the file.")
     path_obj = Path(raw)
     if ".." in path_obj.parts or ".." in raw or "/../" in raw or "\\..\\" in raw:
         raise HTTPException(status_code=400, detail="Directory traversal not allowed.")
@@ -283,20 +287,6 @@ async def ocr_websocket(websocket: WebSocket, job_id: str):
         _ws_manager.disconnect(job_id)
 
 
-@app.websocket("/ws/bionic/{job_id}")
-async def bionic_websocket(websocket: WebSocket, job_id: str):
-    await _ws_manager.connect(job_id, websocket)
-    try:
-        while True:
-            await websocket.receive_text()
-    except WebSocketDisconnect:
-        pass
-    except Exception:
-        pass
-    finally:
-        _ws_manager.disconnect(job_id)
-
-
 @app.post("/api/ocr")
 async def ocr_pdf(
     input_data: Annotated[tuple[Path, Path], Depends(resolve_single_input)],
@@ -375,87 +365,6 @@ async def ocr_pdf(
             path=str(output_path),
             media_type=media,
             filename=f"{stem}_ocr.{output_ext}",
-            temp_dir=tmp,
-        )
-
-
-# ---------------------------------------------------------------------------
-# Bionic  —  POST /api/bionic
-# ---------------------------------------------------------------------------
-
-@app.post("/api/bionic")
-async def bionic_convert(
-    input_data: Annotated[tuple[Path, Path], Depends(resolve_single_input)],
-    bold_ratio: Annotated[float, Form()] = 0.5,
-    job_id: Annotated[str, Form()] = "",
-    _=Depends(verify_token),
-):
-    input_path, tmp = input_data
-    if not input_path.name.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="File must be a PDF.")
-    
-    if not (0.1 <= bold_ratio <= 0.9):
-        raise HTTPException(status_code=400, detail="bold_ratio must be between 0.1 and 0.9.")
-        
-    stem = input_path.stem
-
-    with _managed_tmp(tmp):
-        output_path = tmp / "bionic_output.html"
-        loop = asyncio.get_running_loop()
-        
-        try:
-            doc = fitz.open(str(input_path))
-            page_count = len(doc)
-            doc.close()
-        except Exception:
-            raise HTTPException(status_code=400, detail="Failed to read PDF file.")
-            
-        timeout = max(60, page_count * 2)
-
-        async def broadcast(current: int, total: int, message: str):
-            await _ws_manager.send(job_id, {
-                "current": current,
-                "total": total,
-                "message": message
-            })
-
-        def sync_callback(current: int, total: int, message: str):
-            if not job_id:
-                return
-            if not _ws_manager.is_connected(job_id):
-                return
-            try:
-                future = asyncio.run_coroutine_threadsafe(
-                    broadcast(current, total, message), loop
-                )
-                future.result(timeout=1)
-            except Exception:
-                pass
-
-        try:
-            result = await asyncio.wait_for(
-                loop.run_in_executor(
-                    _executor,
-                    lambda: _bionic.convert_to_bionic_html(
-                        str(input_path), str(output_path), bold_ratio, sync_callback
-                    )
-                ),
-                timeout=timeout
-            )
-        except asyncio.TimeoutError:
-            raise HTTPException(status_code=504, detail="Bionic processing timed out. The document may be too large or complex.")
-
-        if job_id:
-            await _ws_manager.send(job_id, {"current": -1, "total": -1, "message": "done"})
-            _ws_manager.disconnect(job_id)
-
-        if not result["success"]:
-            raise HTTPException(status_code=500, detail=result.get("error_message", "Unknown error"))
-
-        return CleanupFileResponse(
-            path=str(output_path),
-            media_type="text/html",
-            filename=f"{stem}_bionic.html",
             temp_dir=tmp,
         )
 
@@ -586,25 +495,6 @@ async def split_into_pages(
 # ---------------------------------------------------------------------------
 # Compress  —  POST /api/compress
 # ---------------------------------------------------------------------------
-
-@app.get("/api/compress/diagnose")
-async def diagnose_pdf_endpoint(
-    file_path: str,
-    _=Depends(verify_token),
-):
-    input_path = _validate_local_path(file_path)
-    if not input_path.name.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="File must be a PDF.")
-
-    loop = asyncio.get_running_loop()
-    try:
-        result = await asyncio.wait_for(
-            loop.run_in_executor(_executor, lambda: _compress.diagnose_pdf(str(input_path))),
-            timeout=120
-        )
-    except asyncio.TimeoutError:
-        raise HTTPException(status_code=504, detail="Diagnose processing timed out.")
-    return result
 
 @app.post("/api/compress")
 async def compress_pdf_endpoint(
@@ -794,3 +684,14 @@ async def delete_pdf_pages(
             filename=f"{stem}_deleted.pdf",
             temp_dir=tmp,
         )
+
+
+# ---------------------------------------------------------------------------
+# Static Frontend Serving (Web / Docker mode)
+# ---------------------------------------------------------------------------
+
+_static_dir_env = os.environ.get("CLEARSIGHT_STATIC_DIR")
+if _static_dir_env:
+    _static_dir = Path(_static_dir_env)
+    if _static_dir.is_dir():
+        app.mount("/", StaticFiles(directory=str(_static_dir), html=True), name="static")

@@ -37,6 +37,7 @@ export function OcrPanel({
   ocrCopied, setOcrCopied, port, setHasUnsavedChanges
 }: OcrPanelProps) {
   const [jobId, setJobId] = useState<string | null>(null)
+  const [forceOcr, setForceOcr] = useState<boolean>(false)
   const { progress, error: wsError } = useJobWebSocket(port, jobId, '/ws/ocr')
 
   useEffect(() => {
@@ -100,6 +101,7 @@ export function OcrPanel({
     formData.append('language', ocrLanguage)
     formData.append('output_format', ocrFormat)
     formData.append('accuracy_mode', ocrAccuracy)
+    formData.append('force_ocr', String(forceOcr))
     formData.append('job_id', uuid)
 
     try {
@@ -225,6 +227,16 @@ export function OcrPanel({
             </div>
           </div>
         </div>
+
+        <label className="flex items-center gap-2.5 text-xs text-zinc-400 cursor-pointer select-none w-fit">
+          <input
+            type="checkbox"
+            checked={forceOcr}
+            onChange={(e) => setForceOcr(e.target.checked)}
+            className="rounded border-zinc-700 bg-zinc-950 text-violet-500 focus:ring-violet-500 cursor-pointer"
+          />
+          Force OCR (re-scan pages even if the PDF already contains embedded text)
+        </label>
 
         <button
           disabled={!ocrFile || loading}

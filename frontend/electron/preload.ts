@@ -42,13 +42,4 @@ contextBridge.exposeInMainWorld('electronAPI', {
             ipcRenderer.removeListener('file-saved', listener)
         }
     },
-
-    bookmarks: {
-        read: (args: { path: string }) =>
-            ipcRenderer.invoke('bookmarks:read', args),
-        write: (args: { sourcePath: string; overwrite: boolean; bookmarks: unknown[] }) =>
-            ipcRenderer.invoke('bookmarks:write', args),
-        extract: (args: { path: string }) =>
-            ipcRenderer.invoke('bookmarks:extract', args),
-    },
 })

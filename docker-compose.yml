@@ -1,0 +1,12 @@
+services:
+  clearsight:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - CLEARSIGHT_ALLOW_LOCAL_PATHS=false
+      - CLEARSIGHT_REQUIRE_AUTH=false
+      - CLEARSIGHT_STATIC_DIR=/app/frontend/dist
+    restart: unless-stopped

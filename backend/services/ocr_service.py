@@ -5,6 +5,7 @@ Handles conversion of scanned/image-based PDFs to text or searchable PDFs.
 Uses Tesseract OCR via pytesseract for text recognition.
 Uses pdf2image (with Poppler) for PDF to image conversion.
 """
+import io
 import os
 import re
 import sys
@@ -264,13 +265,6 @@ class OCRService:
             '●': '*', '○': '*',
             # Ellipsis
             '…': '...',
-            # Fractions (keep as-is, they're useful)
-            # Greek letters - PRESERVE these (commonly used in math/science)
-            # Math symbols - PRESERVE these
-            # Degree symbol - PRESERVE
-            # Multiplication/division - keep recognizable
-            '×': 'x',  # Some contexts prefer 'x' for multiplication
-            '÷': '/',
         }
         
         # Apply replacements
@@ -291,8 +285,8 @@ class OCRService:
         for char in zero_width_chars:
             text = text.replace(char, '')
         
-        # Clean up multiple spaces (but preserve intentional indentation)
-        text = re.sub(r'[^\S\n]+', ' ', text)  # Replace multiple spaces with single space
+        # Clean up trailing whitespace on each line while preserving indentation
+        text = re.sub(r'[^\S\n]+$', '', text, flags=re.MULTILINE)
         
         # Clean up multiple blank lines
         text = re.sub(r'\n{3,}', '\n\n', text)
@@ -313,14 +307,16 @@ class OCRService:
             reader = PdfReader(pdf_path)
             page_count = len(reader.pages)
             
-            # Check first few pages for text
-            pages_to_check = min(3, page_count)
-            for i in range(pages_to_check):
-                text = reader.pages[i].extract_text()
-                if text and text.strip():
-                    return True, page_count
+            # Check pages for meaningful text (avoid skipping OCR on scanned PDFs
+            # that only have a cover page or watermark with a few characters)
+            pages_with_meaningful_text = 0
+            for page in reader.pages:
+                text = page.extract_text() or ""
+                if len(text.strip()) >= 20:
+                    pages_with_meaningful_text += 1
             
-            return False, page_count
+            has_text = page_count > 0 and (pages_with_meaningful_text / page_count) >= 0.8
+            return has_text, page_count
         except Exception:
             return False, 0
     
@@ -530,46 +526,18 @@ class OCRService:
                 # Preprocess image for OCR
                 processed_image = self._preprocess_image(image, settings.accuracy_mode)
                 
-                # Get OCR data with bounding boxes
-                ocr_data = pytesseract.image_to_data(
+                # Let Tesseract generate a Unicode-safe searchable PDF page directly
+                pdf_bytes = pytesseract.image_to_pdf_or_hocr(
                     processed_image,
                     lang=settings.language,
                     config=self._get_tesseract_config(settings.accuracy_mode),
-                    output_type=pytesseract.Output.DICT
+                    extension='pdf'
                 )
                 
-                # Check if any text was found
-                has_text = any(
-                    text.strip() 
-                    for text in ocr_data['text'] 
-                    if text and text.strip()
-                )
-                if has_text:
-                    pages_with_text += 1
-                
-                # Save original image as PDF page
-                page_pdf_path = os.path.join(temp_dir, f"page_{i}.pdf")
-                image.save(page_pdf_path, "PDF", resolution=effective_dpi)
-                
-                # Create text layer PDF
-                text_layer_path = os.path.join(temp_dir, f"text_layer_{i}.pdf")
-                self._create_text_layer(
-                    text_layer_path,
-                    ocr_data,
-                    image.width,
-                    image.height,
-                    effective_dpi
-                )
-                
-                # Merge image page with text layer
-                page_reader = PdfReader(page_pdf_path)
-                text_reader = PdfReader(text_layer_path)
-                
+                page_reader = PdfReader(io.BytesIO(pdf_bytes))
                 page = page_reader.pages[0]
-                text_page = text_reader.pages[0]
-                
-                # Merge text layer under the image (so text is selectable but invisible)
-                page.merge_page(text_page)
+                if (page.extract_text() or "").strip():
+                    pages_with_text += 1
                 writer.add_page(page)
             
             # Write final PDF
@@ -611,52 +579,47 @@ class OCRService:
         gray = cv2.cvtColor(cv_image, cv2.COLOR_BGR2GRAY)
         
         if accuracy_mode == AccuracyMode.FAST:
-            # Minimal preprocessing - just grayscale
+            # Minimal preprocessing - clean grayscale works best with Tesseract LSTM
             return Image.fromarray(gray)
         
-        # Apply adaptive thresholding for better text contrast
         if accuracy_mode == AccuracyMode.ACCURATE:
-            # Full preprocessing
-            # Noise removal
-            denoised = cv2.fastNlMeansDenoising(gray, None, 10, 7, 21)
+            # Gentle denoising without destroying anti-aliased strokes
+            denoised = cv2.fastNlMeansDenoising(gray, None, 7, 7, 21)
             
-            # Adaptive thresholding
-            thresh = cv2.adaptiveThreshold(
-                denoised, 255,
-                cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-                cv2.THRESH_BINARY, 11, 2
+            # Estimate skew from dark text pixels (inverted Otsu mask)
+            _, inv = cv2.threshold(
+                denoised, 0, 255,
+                cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU
             )
-            
-            # Deskew
-            coords = np.column_stack(np.where(thresh > 0))
-            if len(coords) > 0:
-                angle = cv2.minAreaRect(coords)[-1]
+            ys, xs = np.where(inv > 0)
+            if len(xs) > 100:
+                coords = np.column_stack((xs, ys)).astype(np.float32)
+                rect = cv2.minAreaRect(coords)
+                angle = rect[-1]
+                # Normalize OpenCV minAreaRect angle to [-45, 45]
                 if angle < -45:
                     angle = 90 + angle
-                if abs(angle) > 0.5:  # Only deskew if angle is significant
-                    (h, w) = thresh.shape[:2]
+                elif angle > 45:
+                    angle = angle - 90
+                # Only deskew realistic scan tilts (0.5° to 15°)
+                if 0.5 < abs(angle) < 15.0:
+                    (h, w) = denoised.shape[:2]
                     center = (w // 2, h // 2)
                     M = cv2.getRotationMatrix2D(center, angle, 1.0)
-                    thresh = cv2.warpAffine(
-                        thresh, M, (w, h),
+                    denoised = cv2.warpAffine(
+                        denoised, M, (w, h),
                         flags=cv2.INTER_CUBIC,
-                        borderMode=cv2.BORDER_REPLICATE
+                        borderMode=cv2.BORDER_CONSTANT,
+                        borderValue=255
                     )
             
-            return Image.fromarray(thresh)
+            return Image.fromarray(denoised)
         
         else:  # BALANCED mode
-            # Moderate preprocessing
-            # Light denoising
-            denoised = cv2.GaussianBlur(gray, (3, 3), 0)
-            
-            # Otsu's thresholding
-            _, thresh = cv2.threshold(
-                denoised, 0, 255,
-                cv2.THRESH_BINARY + cv2.THRESH_OTSU
-            )
-            
-            return Image.fromarray(thresh)
+            # Mild local contrast normalization (CLAHE) keeps strokes intact for LSTM
+            clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+            enhanced = clahe.apply(gray)
+            return Image.fromarray(enhanced)
     
     def _get_tesseract_config(self, accuracy_mode: AccuracyMode) -> str:
         """
@@ -668,15 +631,8 @@ class OCRService:
         Returns:
             Tesseract config string.
         """
-        if accuracy_mode == AccuracyMode.FAST:
-            # Fast mode - use legacy engine
-            return '--oem 0 --psm 3'
-        elif accuracy_mode == AccuracyMode.ACCURATE:
-            # Accurate mode - LSTM engine with more analysis
-            return '--oem 1 --psm 3'
-        else:
-            # Balanced - LSTM with standard settings
-            return '--oem 1 --psm 3'
+        # Always use LSTM engine (--oem 1); legacy --oem 0 models are often absent
+        return '--oem 1 --psm 3'
     
     def _create_text_layer(
         self,

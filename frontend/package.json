@@ -1,13 +1,16 @@
 {
-  "name": "frontend",
+  "name": "clearsight-docs",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "vite",
     "electron": "electron .",
     "build": "tsc -b && vite build",
+    "dist:linux": "npm run build && electron-builder --linux AppImage",
+    "dist:win": "npm run build && electron-builder --win nsis",
+    "dist:mac": "npm run build && electron-builder --mac dmg",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run"
@@ -45,5 +48,41 @@
     "vite-plugin-electron": "^0.29.1",
     "vite-plugin-electron-renderer": "^1.0.0",
     "vitest": "^4.1.7"
+  },
+  "build": {
+    "appId": "com.clearsight.docs",
+    "productName": "ClearSight Docs",
+    "directories": {
+      "output": "../release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend/dist",
+        "to": "backend",
+        "filter": ["backend", "backend.exe"]
+      }
+    ],
+    "win": {
+      "target": ["nsis"],
+      "icon": "../icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": ["dmg"],
+      "icon": "../icon.png",
+      "category": "public.app-category.productivity"
+    },
+    "linux": {
+      "target": ["AppImage"],
+      "icon": "../icon.png",
+      "category": "Office"
+    }
   }
 }

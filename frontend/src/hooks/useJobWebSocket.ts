@@ -28,7 +28,21 @@ export function useJobWebSocket(port: number | null, jobId: string | null, wsPat
       return
     }
 
-    const ws = new WebSocket(`ws://127.0.0.1:${port}${wsPath}/${jobId}`)
+    let wsUrl: string
+    if (port > 0) {
+      wsUrl = `ws://127.0.0.1:${port}${wsPath}/${jobId}`
+    } else {
+      const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
+      if (apiBase) {
+        const wsBase = apiBase.replace(/^http/i, 'ws')
+        wsUrl = `${wsBase}${wsPath}/${jobId}`
+      } else {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+        wsUrl = `${protocol}//${window.location.host}${wsPath}/${jobId}`
+      }
+    }
+
+    const ws = new WebSocket(wsUrl)
     wsRef.current = ws
     setIsConnected(true)
     setError(null)
