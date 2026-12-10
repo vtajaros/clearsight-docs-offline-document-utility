@@ -45,6 +45,7 @@ jobs:
           pip install -r requirements.txt pyinstaller
 
       - name: Bundle Python backend with PyInstaller
+        shell: bash
         working-directory: backend
         run: |
           pyinstaller --onefile --name backend --paths . \
@@ -62,7 +63,7 @@ jobs:
 
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
       - name: Build Electron installer
         working-directory: frontend
@@ -72,6 +73,24 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: ClearSight Docs ${{ github.ref_name }}
+          generate_release_notes: true
+          body: |
+            ## ClearSight Docs ${{ github.ref_name }}
+
+            Privacy-first, offline desktop utility for PDF manipulation and OCR.
+
+            ### Downloads
+            - **Windows**: `.exe` installer
+            - **macOS**: `.dmg` disk image
+            - **Linux**: `.AppImage` portable executable
+
+            ### Highlights
+            - **Improved OCR Accuracy**: Fixed deskewing, switched to Tesseract LSTM (`--oem 1`), added Unicode-safe searchable PDF generation, and exposed **Force OCR** in the UI.
+            - **Core PDF Toolkit**: Merge, Split, Delete Pages, Compress, PDF to Images, Images to PDF, and OCR.
+            - **Web / Docker Support**: Includes multi-stage `Dockerfile` and `docker-compose.yml` for self-hosted web access.
+
+            > **Note**: Offline OCR requires [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) and [Poppler](https://poppler.freedesktop.org/) installed on your system.
           files: |
             release/*.exe
             release/*.dmg
