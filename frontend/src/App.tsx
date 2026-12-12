@@ -107,7 +107,7 @@ export default function App() {
   }
 
   return (
-    <div className="app-root flex w-full h-full bg-[#0a0a0a] text-zinc-100 select-none">
+    <div className={`app-root ${isElectron ? 'has-titlebar' : ''} flex w-full h-full bg-[#0a0a0a] text-zinc-100 select-none`}>
       {isElectron && <TitleBar />}
       
       {/* Left Sidebar */}

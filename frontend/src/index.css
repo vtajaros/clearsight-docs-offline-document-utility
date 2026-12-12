@@ -116,7 +116,7 @@ body {
   color: #fff;
 }
 
-/* Push main content below the titlebar */
-.app-root {
+/* Push main content below the titlebar (Electron desktop mode only) */
+.app-root.has-titlebar {
   padding-top: var(--titlebar-height);
 }
