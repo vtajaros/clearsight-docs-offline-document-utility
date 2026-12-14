@@ -92,6 +92,15 @@ export default function App() {
     ? `http://127.0.0.1:${port}`
     : (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
 
+  const isUnconfiguredStatic = !isElectron && !base && typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io')
+
+  // Pre-warm remote backend (e.g. Render/Fly free tier) as soon as the web app loads
+  useEffect(() => {
+    if (!isElectron && base) {
+      fetch(`${base}/health`).catch(() => {})
+    }
+  }, [isElectron, base])
+
   if (port === null) {
     return (
       <div className="flex flex-col items-center justify-center w-full h-screen bg-[#0a0a0a] text-zinc-100 select-none">
@@ -280,6 +289,21 @@ export default function App() {
             </p>
           </div>
  
+          {/* Static Preview Warning (GitHub Pages without VITE_API_BASE_URL) */}
+          {isUnconfiguredStatic && (
+            <div className="shrink-0 p-4 bg-amber-950/20 border border-amber-700/40 rounded-xl flex items-start gap-3">
+              <svg className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
+              </svg>
+              <div>
+                <h4 className="text-sm font-semibold text-amber-300">Backend Not Connected</h4>
+                <p className="text-xs text-amber-200/80 mt-1 leading-relaxed">
+                  This GitHub Pages preview is running without a backend URL. Deploy the Docker backend and set <code className="px-1 py-0.5 rounded bg-amber-950/60 text-amber-200">VITE_API_BASE_URL</code> in GitHub Actions variables to enable PDF &amp; OCR processing.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Error Message */}
           {error && (
             <div className="shrink-0 p-4 bg-red-950/20 border border-red-800/40 rounded-xl flex items-start gap-3">

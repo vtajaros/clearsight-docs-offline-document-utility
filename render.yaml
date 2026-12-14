@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: clearsight-docs-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: CLEARSIGHT_ALLOW_LOCAL_PATHS
+        value: "false"
+      - key: CLEARSIGHT_REQUIRE_AUTH
+        value: "false"
+      - key: CLEARSIGHT_STATIC_DIR
+        value: /app/frontend/dist
