@@ -154,6 +154,14 @@ npm run dev
 | `npm run dist:mac` | `frontend/` | Package macOS `.dmg` installer |
 | `pytest` | `backend/` | Run backend FastAPI & path-bypass tests |
 
+### Web & GitHub Pages Deployment
+
+ClearSight Docs can also run as a web app by pairing the static frontend on GitHub Pages with the containerized FastAPI backend (via `render.yaml` / `Dockerfile`):
+
+1. **Deploy the backend** using the included [`render.yaml`](render.yaml) Blueprint on Render (or any Docker host supporting WebSockets and `PORT` env injection).
+2. **Connect GitHub Pages**: Set the repository Actions variable `VITE_API_BASE_URL` to your deployed backend URL (e.g. `https://clearsight-docs-api.onrender.com`, no trailing slash) and run the **Deploy Frontend to GitHub Pages** workflow.
+3. **Exporting files in the browser**: Chromium-based browsers open a native **Save As** dialog via the File System Access API (`showSaveFilePicker`); Firefox falls back to standard browser downloads (enable *"Always ask you where to save files"* in Firefox settings to pick a folder each time).
+
 ---
 
 ## Architecture

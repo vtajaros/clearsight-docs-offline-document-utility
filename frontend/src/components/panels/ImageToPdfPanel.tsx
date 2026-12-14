@@ -5,6 +5,7 @@ import { type CompletionModal, formatBytes, pickFiles, imageThumbnailCache } fro
 import { ImageThumbnail } from '../Thumbnails'
 import { useSimulatedProgress } from '../../hooks/useSimulatedProgress'
 import { ProgressBar } from '../ProgressBar'
+import { exportBlobFile } from '../../utils/exportFile'
 
 interface ImageToPdfPanelProps {
   base: string
@@ -179,8 +180,7 @@ export function ImageToPdfPanel({ base, loading, setLoading, setError, setModal,
       }
 
       const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      
+
       finishProgress()
       await new Promise(r => setTimeout(r, 400))
 
@@ -188,11 +188,9 @@ export function ImageToPdfPanel({ base, loading, setLoading, setError, setModal,
         open: true,
         title: 'Conversion Complete',
         subtitle: 'Your PDF is ready to export.',
-        onExport: () => {
-          const a = document.createElement('a')
-          a.href = url
-          a.download = 'images_converted.pdf'
-          a.click()
+        onExport: async () => {
+          const saved = await exportBlobFile(blob, 'images_converted.pdf')
+          if (!saved) return
           setModal({ open: false, title: '', subtitle: '', onExport: () => {} })
           setHasUnsavedChanges?.(false)
         }

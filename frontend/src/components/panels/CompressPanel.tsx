@@ -4,6 +4,7 @@ import type { DragEvent } from 'react'
 import { type CompletionModal, formatBytes, pickFiles } from '../../types'
 import { useSimulatedProgress } from '../../hooks/useSimulatedProgress'
 import { ProgressBar } from '../ProgressBar'
+import { exportBlobFile } from '../../utils/exportFile'
 
 interface CompressPanelProps {
   base: string; loading: boolean; setLoading: (v: boolean) => void
@@ -64,7 +65,6 @@ export function CompressPanel({ base, loading, setLoading, setError, setModal, s
 
       const stats = JSON.parse(res.headers.get('X-Compression-Stats') || '{}')
       const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
       const downloadName = `${compressFile.name.replace(/\.pdf$/i, '')}_compressed.pdf`
       let subtitle = 'Your compressed file is ready to export.'
       if (stats.original_size && stats.new_size && stats.reduction_percentage !== undefined) {
@@ -79,8 +79,9 @@ export function CompressPanel({ base, loading, setLoading, setError, setModal, s
 
       setModal({
         open: true, title: 'Compression Complete', subtitle,
-        onExport: () => {
-          const a = document.createElement('a'); a.href = url; a.download = downloadName; a.click()
+        onExport: async () => {
+          const saved = await exportBlobFile(blob, downloadName)
+          if (!saved) return
           setModal({ open: false, title: '', subtitle: '', onExport: () => {} })
           setHasUnsavedChanges(false)
         }

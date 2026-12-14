@@ -6,6 +6,7 @@ import {
   type CompletionModal, formatBytes, pickFiles,
 } from '../../types'
 import { useJobWebSocket } from '../../hooks/useJobWebSocket'
+import { exportBlobFile } from '../../utils/exportFile'
 
 interface OcrPanelProps {
   base: string
@@ -73,14 +74,10 @@ export function OcrPanel({
     setTimeout(() => setOcrCopied(false), 2000)
   }
 
-  const downloadTextFile = (text: string) => {
+  const downloadTextFile = async (text: string) => {
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = ocrFile ? `${ocrFile.name.replace(/\.pdf$/i, '')}_ocr.txt` : 'ocr_result.txt'
-    a.click()
-    URL.revokeObjectURL(url)
+    const filename = ocrFile ? `${ocrFile.name.replace(/\.pdf$/i, '')}_ocr.txt` : 'ocr_result.txt'
+    return exportBlobFile(blob, filename)
   }
 
   const handleOcrSubmit = async () => {
@@ -123,8 +120,9 @@ export function OcrPanel({
           open: true,
           title: 'OCR Complete',
           subtitle: 'Your extracted text is ready to export.',
-          onExport: () => {
-            downloadTextFile(text)
+          onExport: async () => {
+            const saved = await downloadTextFile(text)
+            if (!saved) return
             setModal({ open: false, title: '', subtitle: '', onExport: () => {} })
             setHasUnsavedChanges?.(false)
             setJobId(null)
@@ -132,15 +130,14 @@ export function OcrPanel({
         })
       } else {
         const blob = await res.blob()
-        const url = URL.createObjectURL(blob)
         const baseName = ocrFile.name.replace(/\.pdf$/i, '')
         setModal({
           open: true,
           title: 'OCR Complete',
           subtitle: 'Your searchable PDF is ready to export.',
-          onExport: () => {
-            const a = document.createElement('a')
-            a.href = url; a.download = `${baseName}_ocr.pdf`; a.click()
+          onExport: async () => {
+            const saved = await exportBlobFile(blob, `${baseName}_ocr.pdf`)
+            if (!saved) return
             setModal({ open: false, title: '', subtitle: '', onExport: () => {} })
             setHasUnsavedChanges?.(false)
             setJobId(null)

@@ -5,6 +5,7 @@ import * as pdfjsLib from 'pdfjs-dist'
 import { type SplitMode, type CompletionModal, formatBytes, pickFiles } from '../../types'
 import { useSimulatedProgress } from '../../hooks/useSimulatedProgress'
 import { ProgressBar } from '../ProgressBar'
+import { exportBlobFile } from '../../utils/exportFile'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.mjs',
@@ -134,7 +135,6 @@ export function SplitPanel({ base, loading, setLoading, setError, setModal, setH
         throw new Error(detail.detail || 'Splitting failed.')
       }
       const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
       const baseName = splitFile.name.replace(/\.pdf$/i, '')
       const downloadName = splitMode === 'range' ? `${baseName}_p${splitStartPage}-${splitEndPage}.pdf` : `${baseName}_pages.zip`
       const subtitleText = splitMode === 'range' ? 'Your split PDF is ready to export.' : 'Your PDF pages are ready to export as ZIP.'
@@ -144,8 +144,9 @@ export function SplitPanel({ base, loading, setLoading, setError, setModal, setH
 
       setModal({
         open: true, title: 'Split Complete', subtitle: subtitleText,
-        onExport: () => {
-          const a = document.createElement('a'); a.href = url; a.download = downloadName; a.click()
+        onExport: async () => {
+          const saved = await exportBlobFile(blob, downloadName)
+          if (!saved) return
           setModal({ open: false, title: '', subtitle: '', onExport: () => {} })
           resetSplitOutputs(); setHasUnsavedChanges?.(false)
         }

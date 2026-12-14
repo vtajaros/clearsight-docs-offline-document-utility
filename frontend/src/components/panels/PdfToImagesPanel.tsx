@@ -5,6 +5,7 @@ import { type CompletionModal, formatBytes, pickFiles, thumbnailCache } from '..
 import { PdfThumbnail } from '../Thumbnails'
 import { useSimulatedProgress } from '../../hooks/useSimulatedProgress'
 import { ProgressBar } from '../ProgressBar'
+import { exportBlobFile } from '../../utils/exportFile'
 
 interface PdfToImagesPanelProps {
   base: string
@@ -71,7 +72,6 @@ export function PdfToImagesPanel({ base, loading, setLoading, setError, setModal
       }
 
       const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
       const downloadName = `${pdfToImagesFile.name.replace(/\.pdf$/i, '')}_images.zip`
       
       finishProgress()
@@ -81,11 +81,9 @@ export function PdfToImagesPanel({ base, loading, setLoading, setError, setModal
         open: true,
         title: 'Conversion Complete',
         subtitle: 'Your images are ready to export as a ZIP file.',
-        onExport: () => {
-          const a = document.createElement('a')
-          a.href = url
-          a.download = downloadName
-          a.click()
+        onExport: async () => {
+          const saved = await exportBlobFile(blob, downloadName)
+          if (!saved) return
           setModal({ open: false, title: '', subtitle: '', onExport: () => {} })
           setHasUnsavedChanges?.(false)
         }

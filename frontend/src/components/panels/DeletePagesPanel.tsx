@@ -5,6 +5,7 @@ import { pickFiles, formatBytes } from '../../types'
 import type { ElectronFile, CompletionModal } from '../../types'
 import { PdfHighResPreview } from './PdfHighResPreview'
 import { useDebounce } from '../../hooks/useDebounce'
+import { exportBlobFile } from '../../utils/exportFile'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.mjs',
@@ -230,21 +231,17 @@ export function DeletePagesPanel({ base, loading, setLoading, setError, setModal
       }
 
       const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      
+      const originalName = file.name.replace(/\.[^/.]+$/, "")
+      const downloadName = `${originalName}_deleted.pdf`
+
       setModal({
         open: true,
         title: 'Pages Deleted',
         subtitle: `Successfully deleted ${pagesToDelete.size} pages from the document.`,
-        onExport: () => {
-          const a = document.createElement('a')
-          a.href = url
-          const originalName = file.name.replace(/\.[^/.]+$/, "")
-          a.download = `${originalName}_deleted.pdf`
-          document.body.appendChild(a)
-          a.click()
-          document.body.removeChild(a)
-          URL.revokeObjectURL(url)
+        onExport: async () => {
+          const saved = await exportBlobFile(blob, downloadName)
+          if (!saved) return
+          setModal({ open: false, title: '', subtitle: '', onExport: () => {} })
           setHasUnsavedChanges?.(false)
         }
       })
@@ -257,9 +254,9 @@ export function DeletePagesPanel({ base, loading, setLoading, setError, setModal
   }
 
   return (
-    <div className="w-full h-full flex flex-col overflow-hidden">
+    <div className="w-full h-full flex flex-col bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
       {!file ? (
-        <div className="flex-1 flex flex-col items-center justify-center w-full">
+        <div className="flex-1 flex flex-col items-center justify-center w-full p-6">
           <div
             onClick={handlePickFile}
             className="w-full max-w-3xl mx-auto mt-12 h-64 border-2 border-dashed border-[#3a3a3a] bg-[#1a1a1a] rounded-xl flex flex-col items-center justify-center hover:bg-[#222222] transition-colors cursor-pointer"

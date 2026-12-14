@@ -3,14 +3,11 @@ PDF to Images conversion service.
 Handles converting PDF pages to images and packaging them in a ZIP file.
 """
 from pathlib import Path
-from typing import Optional
+import io
 import zipfile
-import tempfile
-import os
-import shutil
 
+import fitz  # PyMuPDF
 from PIL import Image
-from services._poppler import POPPLER_PATH
 
 
 class PdfToImagesService:
@@ -25,74 +22,44 @@ class PdfToImagesService:
     ) -> bool:
         """
         Convert all pages of a PDF to images and save as a ZIP file.
-        
-        Args:
-            pdf_path: Path to the source PDF file
-            output_zip_path: Path where the ZIP file should be saved
-            image_format: Output image format (PNG or JPG)
-            dpi: Resolution in dots per inch (higher = better quality, larger files)
-            
-        Returns:
-            True if successful, False otherwise
+        Renders one page at a time with PyMuPDF to keep memory usage low.
         """
         try:
             print(f"Converting PDF to images: {pdf_path}")
             print(f"Output ZIP: {output_zip_path}")
             print(f"Format: {image_format}, DPI: {dpi}")
-            
-            # Import pdf2image here to avoid import errors if not installed
-            try:
-                from pdf2image import convert_from_path
-                from pdf2image.exceptions import PDFInfoNotInstalledError
-            except ImportError:
-                # Fallback to pypdf + PIL method
-                return self._convert_with_pypdf(pdf_path, output_zip_path, image_format)
-            
-            # Try using pdf2image (requires poppler)
-            try:
-                images = convert_from_path(
-                    pdf_path, 
-                    dpi=dpi,
-                    poppler_path=POPPLER_PATH
-                )
-            except PDFInfoNotInstalledError:
-                print("Poppler not installed, falling back to pypdf method")
-                return self._convert_with_pypdf(pdf_path, output_zip_path, image_format)
-            except Exception as e:
-                print(f"pdf2image failed: {e}, falling back to pypdf method")
-                return self._convert_with_pypdf(pdf_path, output_zip_path, image_format)
-            
-            # Get base filename without extension
+
+            fmt = image_format.upper()
+            ext = "png" if fmt == "PNG" else "jpg"
             base_name = Path(pdf_path).stem
-            
-            # Create ZIP file with images
-            with zipfile.ZipFile(output_zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                for i, image in enumerate(images, start=1):
-                    # Create filename with zero-padded page number
-                    ext = 'png' if image_format.upper() == 'PNG' else 'jpg'
-                    image_filename = f"{base_name}_page_{i:03d}.{ext}"
-                    
-                    # Save image to a temporary file, then add to ZIP
-                    tmp = tempfile.NamedTemporaryFile(suffix=f'.{ext}', delete=False)
-                    tmp.close()
-                    try:
-                        if image_format.upper() == 'PNG':
-                            image.save(tmp.name, 'PNG')
+            scale = max(float(dpi), 1.0) / 72.0
+            mat = fitz.Matrix(scale, scale)
+
+            doc = fitz.open(pdf_path)
+            try:
+                page_count = len(doc)
+                with zipfile.ZipFile(output_zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
+                    for page_num in range(page_count):
+                        page = doc[page_num]
+                        pix = page.get_pixmap(matrix=mat, alpha=False)
+                        image_filename = f"{base_name}_page_{page_num + 1:03d}.{ext}"
+
+                        if fmt == "PNG":
+                            zipf.writestr(image_filename, pix.tobytes("png"))
                         else:
-                            image.save(tmp.name, 'JPEG', quality=95)
-                        
-                        # Add to ZIP
-                        zipf.write(tmp.name, image_filename)
-                    finally:
-                        # Clean up temp file
-                        try:
-                            os.unlink(tmp.name)
-                        except Exception:
-                            pass
-                    
-                    print(f"  Added: {image_filename}")
-            
-            print(f"[OK] Created ZIP with {len(images)} images")
+                            img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                            buf = io.BytesIO()
+                            img.save(buf, "JPEG", quality=95)
+                            zipf.writestr(image_filename, buf.getvalue())
+                            buf.close()
+                            img.close()
+
+                        pix = None
+                        print(f"  Added: {image_filename}")
+            finally:
+                doc.close()
+
+            print(f"[OK] Created ZIP with {page_count} images")
             return True
             
         except Exception as e:

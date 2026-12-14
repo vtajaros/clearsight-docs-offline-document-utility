@@ -6,6 +6,7 @@ import { PdfThumbnail } from '../Thumbnails'
 import * as pdfjsLib from 'pdfjs-dist'
 import { useSimulatedProgress } from '../../hooks/useSimulatedProgress'
 import { ProgressBar } from '../ProgressBar'
+import { exportBlobFile } from '../../utils/exportFile'
 
 interface MergePanelProps {
   base: string
@@ -140,15 +141,15 @@ export function MergePanel({ base, loading, setLoading, setError, setModal, setH
         throw new Error(detail.detail || 'Merging failed.')
       }
       const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
 
       finishProgress()
       await new Promise(r => setTimeout(r, 400))
 
       setModal({
         open: true, title: 'Merge Complete', subtitle: 'Your merged file is ready to export.',
-        onExport: () => {
-          const a = document.createElement('a'); a.href = url; a.download = 'merged.pdf'; a.click()
+        onExport: async () => {
+          const saved = await exportBlobFile(blob, 'merged.pdf')
+          if (!saved) return
           setModal({ open: false, title: '', subtitle: '', onExport: () => {} })
           setHasUnsavedChanges?.(false)
         }
